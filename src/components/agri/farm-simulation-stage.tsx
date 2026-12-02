@@ -22,6 +22,7 @@ type Language = "en" | "hi" | "mr";
 type Crop = CropId;
 type Weather = "Current" | "Dry spell" | "Heavy rain" | "Heat wave";
 type ForecastMode = "current" | "seven-day" | "custom";
+type TimeMode = "live" | "sunrise" | "day" | "sunset" | "night";
 type WeatherPoint = { temperature: number; rain: number; humidity: number; wind?: number };
 type WeatherApiState = {
   current: WeatherPoint;
@@ -98,16 +99,17 @@ function addMatureTree(
 ) {
   const height = 2.8 + (variant % 3) * 0.35;
   primitive(parent, "cylinder", [x, height / 2, z], [0.3, height, 0.3], mats.bark);
-  for (const [offset, angle] of [
-    [-0.55, -28],
-    [0.5, 25],
-    [0.05, 0],
+  for (const [offset, y, zOffset, angle] of [
+    [-0.55, height * 0.62, 0.05, -28],
+    [0.5, height * 0.7, -0.12, 25],
+    [0.05, height * 0.82, 0.18, 8],
+    [-0.2, height * 0.92, -0.2, -18],
   ] as const) {
     const branch = primitive(
       parent,
       "cylinder",
-      [x + offset * 0.35, height * 0.62, z],
-      [0.13, 1.25, 0.13],
+      [x + offset * 0.35, y, z + zOffset],
+      [0.12, 1.35, 0.12],
       mats.bark,
     );
     branch.setLocalEulerAngles(0, 0, angle);
@@ -127,14 +129,19 @@ function addMatureTree(
       index % 2 ? mats.canopyDark : mats.canopy,
     );
   });
-  for (let leaf = 0; leaf < 10; leaf += 1) {
-    const angle = (leaf / 10) * Math.PI * 2;
+  for (let leaf = 0; leaf < 22; leaf += 1) {
+    const angle = (leaf / 22) * Math.PI * 2;
+    const radius = 0.85 + (leaf % 4) * 0.14;
     primitive(
       parent,
       "sphere",
-      [x + Math.cos(angle) * 1.05, height + 0.55 + (leaf % 3) * 0.3, z + Math.sin(angle) * 0.9],
-      [0.35, 0.3, 0.35],
-      leaf % 2 ? mats.canopy : mats.canopyLight,
+      [
+        x + Math.cos(angle) * radius,
+        height + 0.42 + (leaf % 5) * 0.28,
+        z + Math.sin(angle) * radius,
+      ],
+      [0.3 + (leaf % 3) * 0.04, 0.26 + (leaf % 2) * 0.05, 0.3 + (leaf % 3) * 0.04],
+      leaf % 3 ? mats.canopy : mats.canopyLight,
     );
   }
 }
@@ -147,6 +154,13 @@ function timeOfDay(date: Date) {
   if (hour < 19) return "sunset";
   return "dusk";
 }
+
+const timeModeClock: Record<Exclude<TimeMode, "live">, string> = {
+  sunrise: "06:15",
+  day: "12:30",
+  sunset: "18:10",
+  night: "23:00",
+};
 
 function formatClock(date: Date) {
   return `${String(date.getHours()).padStart(2, "0")}:${String(date.getMinutes()).padStart(2, "0")}`;
@@ -486,12 +500,17 @@ export function FarmSimulationStage() {
   const [customHumidity, setCustomHumidity] = useState(65);
   const [selectedZone, setSelectedZone] = useState("Z3");
   const [paused, setPaused] = useState(false);
-  const [clock, setClock] = useState(() => new Date());
+  const [timeMode, setTimeMode] = useState<TimeMode>("live");
+  const [clock, setClock] = useState<Date | null>(null);
   useEffect(() => {
-    const timer = window.setInterval(() => setClock(new Date()), 60_000);
+    const syncClock = () => setClock(new Date());
+    syncClock();
+    const timer = window.setInterval(syncClock, 60_000);
     return () => window.clearInterval(timer);
   }, []);
-  const phase = timeOfDay(clock);
+  const selectedClock =
+    timeMode === "live" ? clock : new Date(`2026-01-01T${timeModeClock[timeMode]}:00`);
+  const phase = selectedClock ? timeOfDay(selectedClock) : "day";
   const phaseLabel =
     phase === "night"
       ? "Night"
@@ -631,6 +650,14 @@ export function FarmSimulationStage() {
             ? new pc.Color(0.26, 0.28, 0.42)
             : new pc.Color(0.7, 0.72, 0.68);
     app.scene.ambientLightColor = ambient;
+    app.scene.fog = pc.FOG_EXP2;
+    app.scene.fogColor =
+      phase === "night"
+        ? new pc.Color(0.05, 0.08, 0.14)
+        : phase === "dawn" || phase === "sunset"
+          ? new pc.Color(0.48, 0.39, 0.3)
+          : new pc.Color(0.44, 0.52, 0.42);
+    app.scene.fogDensity = phase === "night" ? 0.012 : 0.006;
     const world = new pc.Entity("Cropify Farm Landscape");
     app.root.addChild(world);
     const mats = {
@@ -647,11 +674,22 @@ export function FarmSimulationStage() {
       canopy: material(new pc.Color(0.12, 0.28, 0.055), 0.2),
       canopyDark: material(new pc.Color(0.07, 0.18, 0.035), 0.16),
       canopyLight: material(new pc.Color(0.23, 0.4, 0.08), 0.2),
+      farGrass: material(new pc.Color(0.13, 0.22, 0.075), 0.08),
+      farSoil: material(new pc.Color(0.22, 0.13, 0.07), 0.06),
     };
-    primitive(world, "box", [0, -0.55, 0], [88, 0.55, 68], mats.grass);
+    primitive(world, "box", [0, -0.55, 0], [150, 0.55, 110], mats.grass);
     primitive(world, "box", [0, -0.08, 0], [48, 0.16, 34], mats.soil);
     primitive(world, "box", [0, 0.02, 0], [1, 0.12, 34], mats.path);
     primitive(world, "box", [0, 0.02, 0], [48, 0.12, 1], mats.path);
+    for (const [x, z, sx, sz] of [
+      [-38, -30, 30, 13],
+      [38, -28, 34, 16],
+      [-40, 28, 26, 15],
+      [39, 31, 35, 14],
+    ] as const) {
+      primitive(world, "box", [x, -0.12, z], [sx, 0.12, sz], mats.farSoil);
+      primitive(world, "box", [x, 0.01, z - sz / 2 + 0.4], [sx, 0.05, 0.18], mats.path);
+    }
     const fieldCenters: Array<[number, number]> = [
       [-5.2, -4],
       [0, -4],
@@ -705,6 +743,20 @@ export function FarmSimulationStage() {
       const x = -15 + (tree % 8) * 4.3;
       const z = tree < 8 ? -10.5 : 10.5;
       addMatureTree(world, x, z, tree, mats);
+    }
+    for (let tree = 0; tree < 32; tree++) {
+      const side = tree % 4;
+      const lane = Math.floor(tree / 4);
+      const offset = -42 + lane * 12;
+      const [x, z] =
+        side === 0
+          ? [offset, -34]
+          : side === 1
+            ? [offset, 34]
+            : side === 2
+              ? [-48, offset]
+              : [48, offset];
+      addMatureTree(world, x, z, tree + 16, mats);
     }
     for (let strip = -3; strip <= 3; strip += 1) {
       primitive(world, "box", [-25, 0.01, strip * 6.2], [0.08, 0.04, 4.6], mats.path);
@@ -823,6 +875,7 @@ export function FarmSimulationStage() {
     setLocation("Nashik, Maharashtra");
     setCrop("Maize");
     setWeather("Current");
+    setTimeMode("live");
     setForecastMode("seven-day");
     setMoisture(58);
     setNitrogen(56);
@@ -943,6 +996,20 @@ export function FarmSimulationStage() {
               <option value="custom">{t("custom", language)}</option>
             </select>
           </label>
+          <label className="block text-xs">
+            <span className="mb-1 block text-white/60">Lighting / time of day</span>
+            <select
+              value={timeMode}
+              onChange={(e) => setTimeMode(e.target.value as TimeMode)}
+              className="h-8 w-full rounded border border-white/15 bg-white/10 px-2 text-white"
+            >
+              <option value="live">Live local time</option>
+              <option value="sunrise">Sunrise · 06:15</option>
+              <option value="day">Daylight · 12:30</option>
+              <option value="sunset">Sunset · 18:10</option>
+              <option value="night">Night · 23:00</option>
+            </select>
+          </label>
           {forecastMode === "custom" && (
             <div className="space-y-2 rounded border border-amber-200/20 bg-amber-100/5 p-2">
               {slider("Temperature", customTemp, setCustomTemp, 50, "°C")}
@@ -1020,7 +1087,8 @@ export function FarmSimulationStage() {
         </div>
       </div>
       <div className="absolute right-4 top-4 z-10 flex items-center gap-2 rounded-full border border-white/20 bg-slate-950/60 px-3 py-2 text-xs text-white shadow-lg backdrop-blur-md">
-        <Sun className="size-4 text-amber-300" /> {phaseLabel} · {formatClock(clock)}{" "}
+        <Sun className="size-4 text-amber-300" /> {phaseLabel} ·{" "}
+        {selectedClock ? formatClock(selectedClock) : "--:--"}{" "}
         <span className="text-white/50">|</span> {location}
       </div>
       <div className="absolute right-4 top-16 z-10 w-[min(430px,calc(100%-2rem))] rounded-xl border border-white/20 bg-slate-950/72 p-3 text-white shadow-xl backdrop-blur-md">
