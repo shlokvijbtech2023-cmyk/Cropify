@@ -656,7 +656,7 @@ export function FarmSimulationStage() {
               ? new pc.Color(0.26, 0.28, 0.42)
               : new pc.Color(0.7, 0.72, 0.68);
       app.scene.ambientLightColor = ambient;
-      app.scene.fog = pc.FOG_EXP2;
+      app.scene.fog.type = pc.FOG_EXP2;
       app.scene.fogColor =
         phase === "night"
           ? new pc.Color(0.05, 0.08, 0.14)
