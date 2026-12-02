@@ -477,3 +477,177 @@ html.dark,
 html:is(:lang(hi), :lang(mr)) [data-app-shell] * {
   letter-spacing: normal !important;
 }
+
+/* ── Landing Overlay: Leaf-Cursor Thick Spotlight Reveal ───────────────── */
+@property --leaf-reveal-inner {
+  syntax: "<length-percentage>";
+  inherits: true;
+  initial-value: 0px;
+}
+
+@property --leaf-reveal-outer {
+  syntax: "<length-percentage>";
+  inherits: true;
+  initial-value: 0px;
+}
+
+@property --corner-tl {
+  syntax: "<number>";
+  inherits: true;
+  initial-value: 0.35;
+}
+
+@property --corner-tr {
+  syntax: "<number>";
+  inherits: true;
+  initial-value: 0.35;
+}
+
+@property --corner-bl {
+  syntax: "<number>";
+  inherits: true;
+  initial-value: 0.35;
+}
+
+@property --corner-br {
+  syntax: "<number>";
+  inherits: true;
+  initial-value: 0.35;
+}
+
+.cropify-overlay-root {
+  --leaf-reveal-inner: 0px;
+  --leaf-reveal-outer: 0px;
+  --stage-x: 50%;
+  --stage-y: 50%;
+  --cursor-x: -120px;
+  --cursor-y: -120px;
+  --cursor-tilt: -14deg;
+  --corner-tl: 0.35;
+  --corner-tr: 0.35;
+  --corner-bl: 0.35;
+  --corner-br: 0.35;
+}
+
+.cropify-overlay-root[data-revealing="true"] {
+  --leaf-reveal-inner: 156px;
+  --leaf-reveal-outer: 232px;
+}
+
+@media (max-width: 640px) {
+  .cropify-overlay-root[data-revealing="true"] {
+    --leaf-reveal-inner: 96px;
+    --leaf-reveal-outer: 146px;
+  }
+}
+
+.cropify-overlay-root[data-blooming="true"] {
+  --leaf-reveal-inner: 145%;
+  --leaf-reveal-outer: 175%;
+}
+
+.cropify-screen-tinge {
+  background:
+    radial-gradient(
+      46% 46% at 0% 0%,
+      rgb(112 128 56 / calc(0.07 + 0.21 * var(--corner-tl, 0.35))),
+      transparent 74%
+    ),
+    radial-gradient(
+      46% 46% at 100% 0%,
+      rgb(112 128 56 / calc(0.07 + 0.21 * var(--corner-tr, 0.35))),
+      transparent 74%
+    ),
+    radial-gradient(
+      46% 46% at 0% 100%,
+      rgb(102 118 49 / calc(0.07 + 0.21 * var(--corner-bl, 0.35))),
+      transparent 74%
+    ),
+    radial-gradient(
+      46% 46% at 100% 100%,
+      rgb(102 118 49 / calc(0.07 + 0.21 * var(--corner-br, 0.35))),
+      transparent 74%
+    ),
+    radial-gradient(
+      ellipse 84% 78% at 50% 48%,
+      transparent 58%,
+      rgb(120 136 62 / 0.08) 84%,
+      rgb(86 102 42 / 0.13) 100%
+    );
+  transition:
+    --corner-tl 0.28s ease-out,
+    --corner-tr 0.28s ease-out,
+    --corner-bl 0.28s ease-out,
+    --corner-br 0.28s ease-out,
+    opacity 0.28s ease-out;
+}
+
+.cropify-artwork-frame {
+  -webkit-mask-image: radial-gradient(ellipse 50% 50% at 50% 50%, #000 83%, transparent 98%);
+  mask-image: radial-gradient(ellipse 50% 50% at 50% 50%, #000 83%, transparent 98%);
+  -webkit-mask-repeat: no-repeat;
+  mask-repeat: no-repeat;
+}
+
+.cropify-lush-reveal {
+  transition:
+    --leaf-reveal-inner 0.24s cubic-bezier(0.22, 1, 0.36, 1),
+    --leaf-reveal-outer 0.24s cubic-bezier(0.22, 1, 0.36, 1);
+  -webkit-mask-image: radial-gradient(
+    circle at var(--stage-x, 50%) var(--stage-y, 50%),
+    #000 var(--leaf-reveal-inner, 0px),
+    transparent var(--leaf-reveal-outer, 0px)
+  );
+  mask-image: radial-gradient(
+    circle at var(--stage-x, 50%) var(--stage-y, 50%),
+    #000 var(--leaf-reveal-inner, 0px),
+    transparent var(--leaf-reveal-outer, 0px)
+  );
+  -webkit-mask-repeat: no-repeat;
+  mask-repeat: no-repeat;
+}
+
+.cropify-overlay-root[data-blooming="true"] .cropify-lush-reveal {
+  transition:
+    --leaf-reveal-inner 0.55s cubic-bezier(0.22, 1, 0.36, 1),
+    --leaf-reveal-outer 0.55s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.cropify-leaf-cursor {
+  display: none;
+  transform: translate3d(var(--cursor-x, -120px), var(--cursor-y, -120px), 0) translate(-5px, -4px)
+    rotate(var(--cursor-tilt, -14deg));
+  transform-origin: 5px 4px;
+  opacity: 0;
+  transition:
+    opacity 0.16s ease-out,
+    transform 0.06s linear;
+  will-change: transform, opacity;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .cropify-overlay-root[data-pointer-active="true"]:not([data-over-cta="true"]):not(
+      [data-blooming="true"]
+    ) {
+    cursor: none;
+  }
+
+  .cropify-leaf-cursor {
+    display: block;
+  }
+
+  .cropify-overlay-root[data-pointer-active="true"]:not([data-over-cta="true"]):not(
+      [data-blooming="true"]
+    )
+    .cropify-leaf-cursor {
+    opacity: 1;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .cropify-lush-reveal,
+  .cropify-screen-tinge,
+  .cropify-leaf-cursor {
+    transition: none !important;
+  }
+}
