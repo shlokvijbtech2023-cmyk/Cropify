@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import * as pc from "playcanvas";
+import type * as pc from "playcanvas";
 import {
   CloudRain,
   Droplets,
@@ -29,6 +29,7 @@ type WeatherApiState = {
   forecast: Array<WeatherPoint & { day: string }>;
   source: string;
 };
+let pcRuntime: typeof import("playcanvas") | null = null;
 const locationCoordinates: Record<string, [number, number]> = {
   "Nashik, Maharashtra": [20.011, 73.79],
   "Nagpur, Maharashtra": [21.1458, 79.0882],
@@ -66,7 +67,7 @@ const copy = {
 const t = (key: keyof typeof copy, language: Language) => copy[key][language];
 const clamp = (n: number) => Math.max(0, Math.min(100, Math.round(n)));
 function material(color: pc.Color, gloss = 0.3) {
-  const m = new pc.StandardMaterial();
+  const m = new pcRuntime!.StandardMaterial();
   m.diffuse = color;
   m.gloss = gloss;
   m.update();
@@ -80,7 +81,7 @@ function primitive(
   mat: pc.Material,
   angle = 0,
 ) {
-  const e = new pc.Entity();
+  const e = new pcRuntime!.Entity();
   e.addComponent("render", { type });
   e.setLocalPosition(...position);
   e.setLocalScale(...scale);
@@ -635,224 +636,238 @@ export function FarmSimulationStage() {
   useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas) return;
-    const app = new pc.Application(canvas, {
-      graphicsDeviceOptions: { antialias: true, alpha: true },
-    });
-    app.start();
-    app.setCanvasFillMode(pc.FILLMODE_FILL_WINDOW);
-    app.setCanvasResolution(pc.RESOLUTION_AUTO);
-    const ambient =
-      phase === "night"
-        ? new pc.Color(0.08, 0.12, 0.2)
-        : phase === "dawn" || phase === "sunset"
-          ? new pc.Color(0.62, 0.46, 0.38)
-          : phase === "dusk"
-            ? new pc.Color(0.26, 0.28, 0.42)
-            : new pc.Color(0.7, 0.72, 0.68);
-    app.scene.ambientLightColor = ambient;
-    app.scene.fog = pc.FOG_EXP2;
-    app.scene.fogColor =
-      phase === "night"
-        ? new pc.Color(0.05, 0.08, 0.14)
-        : phase === "dawn" || phase === "sunset"
-          ? new pc.Color(0.48, 0.39, 0.3)
-          : new pc.Color(0.44, 0.52, 0.42);
-    app.scene.fogDensity = phase === "night" ? 0.012 : 0.006;
-    const world = new pc.Entity("Cropify Farm Landscape");
-    app.root.addChild(world);
-    const mats = {
-      grass: material(new pc.Color(0.18, 0.29, 0.08), 0.12),
-      soil: material(new pc.Color(0.27, 0.15, 0.07), 0.08),
-      path: material(new pc.Color(0.36, 0.25, 0.15), 0.08),
-      leaf: material(new pc.Color(0.16, 0.38, 0.07), 0.18),
-      stem: material(new pc.Color(0.13, 0.22, 0.05), 0.12),
-      dead: material(new pc.Color(0.3, 0.2, 0.08), 0.08),
-      gold: material(new pc.Color(0.68, 0.48, 0.1), 0.12),
-      fruit: material(new pc.Color(0.58, 0.05, 0.025), 0.2),
-      white: material(new pc.Color(0.78, 0.76, 0.58), 0.18),
-      bark: material(new pc.Color(0.18, 0.11, 0.055), 0.08),
-      canopy: material(new pc.Color(0.12, 0.28, 0.055), 0.2),
-      canopyDark: material(new pc.Color(0.07, 0.18, 0.035), 0.16),
-      canopyLight: material(new pc.Color(0.23, 0.4, 0.08), 0.2),
-      farGrass: material(new pc.Color(0.13, 0.22, 0.075), 0.08),
-      farSoil: material(new pc.Color(0.22, 0.13, 0.07), 0.06),
-    };
-    primitive(world, "box", [0, -0.55, 0], [150, 0.55, 110], mats.grass);
-    primitive(world, "box", [0, -0.08, 0], [48, 0.16, 34], mats.soil);
-    primitive(world, "box", [0, 0.02, 0], [1, 0.12, 34], mats.path);
-    primitive(world, "box", [0, 0.02, 0], [48, 0.12, 1], mats.path);
-    for (const [x, z, sx, sz] of [
-      [-38, -30, 30, 13],
-      [38, -28, 34, 16],
-      [-40, 28, 26, 15],
-      [39, 31, 35, 14],
-    ] as const) {
-      primitive(world, "box", [x, -0.12, z], [sx, 0.12, sz], mats.farSoil);
-      primitive(world, "box", [x, 0.01, z - sz / 2 + 0.4], [sx, 0.05, 0.18], mats.path);
-    }
-    const fieldCenters: Array<[number, number]> = [
-      [-5.2, -4],
-      [0, -4],
-      [5.2, -4],
-      [-3.5, 4],
-      [1.7, 4],
-      [6.9, 4],
-    ];
-    fieldCenters.forEach(([x, z], fieldIndex) => {
-      const zone = zones[fieldIndex] ?? zones[0]!;
-      const localResult =
-        zone.id === selectedZone
-          ? result
-          : simulate(
-              crop,
-              weather,
-              zone.moisture ?? moisture,
-              nitrogen,
-              phosphorous,
-              potassium,
-              irrigationAmount,
-              irrigationDuration,
-              values.temperature,
-              values.rain,
-              values.humidity,
-            );
-      const stress = localResult.survivalFraction < 0.48;
-      const fieldMat = material(
-        stress ? new pc.Color(0.25, 0.15, 0.06) : new pc.Color(0.36, 0.22, 0.1),
-        0.1,
-      );
-      primitive(world, "box", [x, 0.09, z], [4.6, 0.15, 3.8], fieldMat);
-      for (let furrow = -1.5; furrow <= 1.5; furrow += 0.5)
-        primitive(world, "box", [x + furrow, 0.18, z], [0.035, 0.025, 3.35], mats.path, 0);
-      for (let row = 0; row < 4; row++)
-        for (let plant = 0; plant < 8; plant++) {
-          const index = row * 8 + plant;
-          const alive = index < Math.round(32 * localResult.survivalFraction);
-          addPlant(
-            world,
-            crop,
-            x - 1.96 + plant * 0.56,
-            z - 1.28 + row * 0.85,
-            alive,
-            localResult.canopy / 100,
-            mats,
-          );
-        }
-    });
-    for (let tree = 0; tree < 16; tree++) {
-      const x = -15 + (tree % 8) * 4.3;
-      const z = tree < 8 ? -10.5 : 10.5;
-      addMatureTree(world, x, z, tree, mats);
-    }
-    for (let tree = 0; tree < 32; tree++) {
-      const side = tree % 4;
-      const lane = Math.floor(tree / 4);
-      const offset = -42 + lane * 12;
-      const [x, z] =
-        side === 0
-          ? [offset, -34]
-          : side === 1
-            ? [offset, 34]
-            : side === 2
-              ? [-48, offset]
-              : [48, offset];
-      addMatureTree(world, x, z, tree + 16, mats);
-    }
-    for (let strip = -3; strip <= 3; strip += 1) {
-      primitive(world, "box", [-25, 0.01, strip * 6.2], [0.08, 0.04, 4.6], mats.path);
-      primitive(world, "box", [25, 0.01, strip * 6.2], [0.08, 0.04, 4.6], mats.path);
-    }
-    const camera = new pc.Entity("Farm Camera");
-    camera.addComponent("camera", { clearColor: new pc.Color(0, 0, 0, 0), farClip: 100, fov: 48 });
-    const updateCamera = () => {
-      const orbit = orbitRef.current;
-      const yaw = (orbit.yaw * Math.PI) / 180;
-      const pitch = (orbit.pitch * Math.PI) / 180;
-      camera.setPosition(
-        Math.sin(yaw) * Math.cos(pitch) * orbit.distance,
-        Math.sin(pitch) * orbit.distance,
-        Math.cos(yaw) * Math.cos(pitch) * orbit.distance,
-      );
-      camera.lookAt(0, 0, 0);
-    };
-    updateCamera();
-    const handlePointerDown = (event: PointerEvent) => {
-      orbitRef.current.dragging = true;
-      orbitRef.current.lastX = event.clientX;
-      orbitRef.current.lastY = event.clientY;
-      canvas.setPointerCapture(event.pointerId);
-    };
-    const handlePointerMove = (event: PointerEvent) => {
-      if (!orbitRef.current.dragging) return;
-      orbitRef.current.yaw -= (event.clientX - orbitRef.current.lastX) * 0.35;
-      orbitRef.current.pitch = Math.max(
-        10,
-        Math.min(68, orbitRef.current.pitch + (event.clientY - orbitRef.current.lastY) * 0.25),
-      );
-      orbitRef.current.lastX = event.clientX;
-      orbitRef.current.lastY = event.clientY;
-      updateCamera();
-    };
-    const handlePointerUp = () => {
-      orbitRef.current.dragging = false;
-    };
-    const handleWheel = (event: WheelEvent) => {
-      event.preventDefault();
-      orbitRef.current.distance = Math.max(
-        18,
-        Math.min(58, orbitRef.current.distance + event.deltaY * 0.025),
-      );
-      updateCamera();
-    };
-    canvas.addEventListener("pointerdown", handlePointerDown);
-    canvas.addEventListener("pointermove", handlePointerMove);
-    canvas.addEventListener("pointerup", handlePointerUp);
-    canvas.addEventListener("pointercancel", handlePointerUp);
-    canvas.addEventListener("wheel", handleWheel, { passive: false });
-    app.root.addChild(camera);
-    const sun = new pc.Entity("Daylight");
-    sun.addComponent("light", {
-      type: "directional",
-      color:
+    let disposed = false;
+    let cleanupScene = () => {};
+    import("playcanvas").then((pc) => {
+      if (disposed) return;
+      pcRuntime = pc;
+      const app = new pc.Application(canvas, {
+        graphicsDeviceOptions: { antialias: true, alpha: true },
+      });
+      app.start();
+      app.setCanvasFillMode(pc.FILLMODE_FILL_WINDOW);
+      app.setCanvasResolution(pc.RESOLUTION_AUTO);
+      const ambient =
         phase === "night"
-          ? new pc.Color(0.3, 0.4, 0.65)
+          ? new pc.Color(0.08, 0.12, 0.2)
           : phase === "dawn" || phase === "sunset"
-            ? new pc.Color(1, 0.55, 0.32)
-            : new pc.Color(1, 0.9, 0.65),
-      intensity: paused
-        ? 0.2
-        : phase === "night"
-          ? 0.08
-          : phase === "dawn" || phase === "sunset"
-            ? 1.15
+            ? new pc.Color(0.62, 0.46, 0.38)
             : phase === "dusk"
-              ? 0.35
-              : 2.2,
-      castShadows: true,
-      shadowDistance: 55,
-      shadowResolution: 1024,
+              ? new pc.Color(0.26, 0.28, 0.42)
+              : new pc.Color(0.7, 0.72, 0.68);
+      app.scene.ambientLightColor = ambient;
+      app.scene.fog = pc.FOG_EXP2;
+      app.scene.fogColor =
+        phase === "night"
+          ? new pc.Color(0.05, 0.08, 0.14)
+          : phase === "dawn" || phase === "sunset"
+            ? new pc.Color(0.48, 0.39, 0.3)
+            : new pc.Color(0.44, 0.52, 0.42);
+      app.scene.fogDensity = phase === "night" ? 0.012 : 0.006;
+      const world = new pc.Entity("Cropify Farm Landscape");
+      app.root.addChild(world);
+      const mats = {
+        grass: material(new pc.Color(0.18, 0.29, 0.08), 0.12),
+        soil: material(new pc.Color(0.27, 0.15, 0.07), 0.08),
+        path: material(new pc.Color(0.36, 0.25, 0.15), 0.08),
+        leaf: material(new pc.Color(0.16, 0.38, 0.07), 0.18),
+        stem: material(new pc.Color(0.13, 0.22, 0.05), 0.12),
+        dead: material(new pc.Color(0.3, 0.2, 0.08), 0.08),
+        gold: material(new pc.Color(0.68, 0.48, 0.1), 0.12),
+        fruit: material(new pc.Color(0.58, 0.05, 0.025), 0.2),
+        white: material(new pc.Color(0.78, 0.76, 0.58), 0.18),
+        bark: material(new pc.Color(0.18, 0.11, 0.055), 0.08),
+        canopy: material(new pc.Color(0.12, 0.28, 0.055), 0.2),
+        canopyDark: material(new pc.Color(0.07, 0.18, 0.035), 0.16),
+        canopyLight: material(new pc.Color(0.23, 0.4, 0.08), 0.2),
+        farGrass: material(new pc.Color(0.13, 0.22, 0.075), 0.08),
+        farSoil: material(new pc.Color(0.22, 0.13, 0.07), 0.06),
+      };
+      primitive(world, "box", [0, -0.55, 0], [150, 0.55, 110], mats.grass);
+      primitive(world, "box", [0, -0.08, 0], [48, 0.16, 34], mats.soil);
+      primitive(world, "box", [0, 0.02, 0], [1, 0.12, 34], mats.path);
+      primitive(world, "box", [0, 0.02, 0], [48, 0.12, 1], mats.path);
+      for (const [x, z, sx, sz] of [
+        [-38, -30, 30, 13],
+        [38, -28, 34, 16],
+        [-40, 28, 26, 15],
+        [39, 31, 35, 14],
+      ] as const) {
+        primitive(world, "box", [x, -0.12, z], [sx, 0.12, sz], mats.farSoil);
+        primitive(world, "box", [x, 0.01, z - sz / 2 + 0.4], [sx, 0.05, 0.18], mats.path);
+      }
+      const fieldCenters: Array<[number, number]> = [
+        [-5.2, -4],
+        [0, -4],
+        [5.2, -4],
+        [-3.5, 4],
+        [1.7, 4],
+        [6.9, 4],
+      ];
+      fieldCenters.forEach(([x, z], fieldIndex) => {
+        const zone = zones[fieldIndex] ?? zones[0]!;
+        const localResult =
+          zone.id === selectedZone
+            ? result
+            : simulate(
+                crop,
+                weather,
+                zone.moisture ?? moisture,
+                nitrogen,
+                phosphorous,
+                potassium,
+                irrigationAmount,
+                irrigationDuration,
+                values.temperature,
+                values.rain,
+                values.humidity,
+              );
+        const stress = localResult.survivalFraction < 0.48;
+        const fieldMat = material(
+          stress ? new pc.Color(0.25, 0.15, 0.06) : new pc.Color(0.36, 0.22, 0.1),
+          0.1,
+        );
+        primitive(world, "box", [x, 0.09, z], [4.6, 0.15, 3.8], fieldMat);
+        for (let furrow = -1.5; furrow <= 1.5; furrow += 0.5)
+          primitive(world, "box", [x + furrow, 0.18, z], [0.035, 0.025, 3.35], mats.path, 0);
+        for (let row = 0; row < 4; row++)
+          for (let plant = 0; plant < 8; plant++) {
+            const index = row * 8 + plant;
+            const alive = index < Math.round(32 * localResult.survivalFraction);
+            addPlant(
+              world,
+              crop,
+              x - 1.96 + plant * 0.56,
+              z - 1.28 + row * 0.85,
+              alive,
+              localResult.canopy / 100,
+              mats,
+            );
+          }
+      });
+      for (let tree = 0; tree < 16; tree++) {
+        const x = -15 + (tree % 8) * 4.3;
+        const z = tree < 8 ? -10.5 : 10.5;
+        addMatureTree(world, x, z, tree, mats);
+      }
+      for (let tree = 0; tree < 32; tree++) {
+        const side = tree % 4;
+        const lane = Math.floor(tree / 4);
+        const offset = -42 + lane * 12;
+        const [x, z] =
+          side === 0
+            ? [offset, -34]
+            : side === 1
+              ? [offset, 34]
+              : side === 2
+                ? [-48, offset]
+                : [48, offset];
+        addMatureTree(world, x, z, tree + 16, mats);
+      }
+      for (let strip = -3; strip <= 3; strip += 1) {
+        primitive(world, "box", [-25, 0.01, strip * 6.2], [0.08, 0.04, 4.6], mats.path);
+        primitive(world, "box", [25, 0.01, strip * 6.2], [0.08, 0.04, 4.6], mats.path);
+      }
+      const camera = new pc.Entity("Farm Camera");
+      camera.addComponent("camera", {
+        clearColor: new pc.Color(0, 0, 0, 0),
+        farClip: 100,
+        fov: 48,
+      });
+      const updateCamera = () => {
+        const orbit = orbitRef.current;
+        const yaw = (orbit.yaw * Math.PI) / 180;
+        const pitch = (orbit.pitch * Math.PI) / 180;
+        camera.setPosition(
+          Math.sin(yaw) * Math.cos(pitch) * orbit.distance,
+          Math.sin(pitch) * orbit.distance,
+          Math.cos(yaw) * Math.cos(pitch) * orbit.distance,
+        );
+        camera.lookAt(0, 0, 0);
+      };
+      updateCamera();
+      const handlePointerDown = (event: PointerEvent) => {
+        orbitRef.current.dragging = true;
+        orbitRef.current.lastX = event.clientX;
+        orbitRef.current.lastY = event.clientY;
+        canvas.setPointerCapture(event.pointerId);
+      };
+      const handlePointerMove = (event: PointerEvent) => {
+        if (!orbitRef.current.dragging) return;
+        orbitRef.current.yaw -= (event.clientX - orbitRef.current.lastX) * 0.35;
+        orbitRef.current.pitch = Math.max(
+          10,
+          Math.min(68, orbitRef.current.pitch + (event.clientY - orbitRef.current.lastY) * 0.25),
+        );
+        orbitRef.current.lastX = event.clientX;
+        orbitRef.current.lastY = event.clientY;
+        updateCamera();
+      };
+      const handlePointerUp = () => {
+        orbitRef.current.dragging = false;
+      };
+      const handleWheel = (event: WheelEvent) => {
+        event.preventDefault();
+        orbitRef.current.distance = Math.max(
+          18,
+          Math.min(58, orbitRef.current.distance + event.deltaY * 0.025),
+        );
+        updateCamera();
+      };
+      canvas.addEventListener("pointerdown", handlePointerDown);
+      canvas.addEventListener("pointermove", handlePointerMove);
+      canvas.addEventListener("pointerup", handlePointerUp);
+      canvas.addEventListener("pointercancel", handlePointerUp);
+      canvas.addEventListener("wheel", handleWheel, { passive: false });
+      app.root.addChild(camera);
+      const sun = new pc.Entity("Daylight");
+      sun.addComponent("light", {
+        type: "directional",
+        color:
+          phase === "night"
+            ? new pc.Color(0.3, 0.4, 0.65)
+            : phase === "dawn" || phase === "sunset"
+              ? new pc.Color(1, 0.55, 0.32)
+              : new pc.Color(1, 0.9, 0.65),
+        intensity: paused
+          ? 0.2
+          : phase === "night"
+            ? 0.08
+            : phase === "dawn" || phase === "sunset"
+              ? 1.15
+              : phase === "dusk"
+                ? 0.35
+                : 2.2,
+        castShadows: true,
+        shadowDistance: 55,
+        shadowResolution: 1024,
+      });
+      sun.setEulerAngles(
+        phase === "night"
+          ? 75
+          : phase === "dawn"
+            ? 12
+            : phase === "sunset"
+              ? 8
+              : phase === "dusk"
+                ? 28
+                : 45,
+        phase === "night" ? 160 : -35,
+        0,
+      );
+      app.root.addChild(sun);
+      cleanupScene = () => {
+        canvas.removeEventListener("pointerdown", handlePointerDown);
+        canvas.removeEventListener("pointermove", handlePointerMove);
+        canvas.removeEventListener("pointerup", handlePointerUp);
+        canvas.removeEventListener("pointercancel", handlePointerUp);
+        canvas.removeEventListener("wheel", handleWheel);
+        app.destroy();
+      };
     });
-    sun.setEulerAngles(
-      phase === "night"
-        ? 75
-        : phase === "dawn"
-          ? 12
-          : phase === "sunset"
-            ? 8
-            : phase === "dusk"
-              ? 28
-              : 45,
-      phase === "night" ? 160 : -35,
-      0,
-    );
-    app.root.addChild(sun);
     return () => {
-      canvas.removeEventListener("pointerdown", handlePointerDown);
-      canvas.removeEventListener("pointermove", handlePointerMove);
-      canvas.removeEventListener("pointerup", handlePointerUp);
-      canvas.removeEventListener("pointercancel", handlePointerUp);
-      canvas.removeEventListener("wheel", handleWheel);
-      app.destroy();
+      disposed = true;
+      cleanupScene();
     };
   }, [
     crop,
